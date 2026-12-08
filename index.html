@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10141a">
+<title>Crono RC Rally</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f4f6f8, #10141a); --card: light-dark(#ffffff, #1a1f27);
+    --ink: light-dark(#12161c, #eceef2); --muted: light-dark(#5d6573, #9aa3b0);
+    --line: light-dark(#d8dde4, #2c333d); --acc: #0a5cff;
+    --ok: #0a8f4e; --okbg: light-dark(#e3f6ec, #12301f);
+    --bad: #d33a2c; --badbg: light-dark(#fdeceb, #3a1a18); }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+  button, input { font: inherit; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* Cabecera fija: conexion + ultimo tiempo */
+  header { position: sticky; top: 0; z-index: 5; background: #10141a; color: #eceef2; padding: 10px 14px 0; }
+  .fila { display: flex; align-items: center; gap: 10px; }
+  .fila h1 { font-size: 18px; margin: 0; flex: 1; }
+  .pill { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 99px; background: #2c333d; white-space: nowrap; }
+  .pill.on { background: var(--ok); }
+  .pill.err { background: var(--bad); }
+  .btn { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: var(--acc); color: #fff; font-weight: 600; cursor: pointer; }
+  .btn.sec { background: transparent; color: inherit; border: 1px solid var(--line); }
+  .btn.peligro { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
+  .btn.mini { min-height: 36px; padding: 0 12px; font-size: 14px; }
+  .btn:disabled { opacity: .4; }
+  #ultimo { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: #1f262f; font-size: 15px; }
+  #ultimo b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  nav { display: flex; margin-top: 10px; }
+  nav button { flex: 1; min-height: 44px; padding: 0 2px; background: none; border: 0; color: #9aa3b0; font-size: 14px; font-weight: 600; border-bottom: 3px solid transparent; cursor: pointer; }
+  nav button.activa { color: #fff; border-bottom-color: var(--acc); }
+  #aviso { display: none; margin: 10px 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--badbg); color: var(--ink); border: 1px solid var(--bad); }
+
+  main { max-width: 720px; margin: 0 auto; padding: 14px; }
+  section[hidden] { display: none; }
+  h2 { font-size: 20px; margin: 4px 0 4px; }
+  h3 { font-size: 16px; margin: 18px 0 8px; color: var(--muted); }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .vacio { color: var(--muted); padding: 24px 0; text-align: center; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="fila">
+    <h1>Crono RC Rally</h1>
+    <span id="estado" class="pill">Desconectado</span>
+    <button id="btnConexion" class="btn mini">Conectar</button>
+  </div>
+  <div id="ultimo">Esperando tiempos…</div>
+  <nav>
+    <button data-tab="clasif" class="activa">Clasificación</button>
+    <button data-tab="hist">Historial</button>
+    <button data-tab="sesion">Sesión</button>
+    <button data-tab="sesiones">Sesiones</button>
+  </nav>
+</header>
+<div id="aviso"></div>
+
+<main>
+  <!-- ===================== CLASIFICACION ===================== -->
+  <style>
+    .rk { display: grid; grid-template-columns: 2.2em minmax(0,1fr) auto; gap: 2px 10px; align-items: center;
+          background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+    .rk .pos { font-size: 20px; font-weight: 700; color: var(--muted); grid-row: span 2; }
+    .rk .nom { font-weight: 600; }
+    .rk .tot { font-size: 20px; font-weight: 700; text-align: right; }
+    .rk .det { color: var(--muted); font-size: 13px; }
+    .rk .pen { color: var(--bad); font-size: 13px; text-align: right; }
+    .rk.mejor { border: 2px solid var(--ok); background: var(--okbg); }
+    .rk.mejor .pos { color: var(--ok); }
+    .rk.peor  { border: 2px solid var(--bad); background: var(--badbg); }
+  </style>
+  <section id="tab-clasif">
+    <h2 id="clasifTitulo">Clasificación</h2>
+    <p class="sub">Mejor tiempo total de cada piloto (con penalizaciones), de mejor a peor.</p>
+    <div id="clasif"></div>
+  </section>
+
+  <!-- ===================== HISTORIAL ===================== -->
+  <style>
+    .ps { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 2px 10px; align-items: center;
+          background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 6px; }
+    .ps .hora { color: var(--muted); font-size: 14px; }
+    .ps .tot { font-weight: 700; }
+    .ps .det { grid-column: 2 / 4; color: var(--muted); font-size: 13px; }
+    .ps .borrar { grid-row: span 2; grid-column: 4; }
+  </style>
+  <section id="tab-hist" hidden>
+    <h2>Historial</h2>
+    <p class="sub">Todas las pasadas de la sesión, la más reciente arriba.</p>
+    <div id="hist"></div>
+  </section>
+
+  <!-- ===================== SESION ACTIVA ===================== -->
+  <style>
+    label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+    input[type=text] { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
+                       background: var(--card); color: var(--ink); font-size: 16px; }
+    .pil { display: grid; grid-template-columns: 5.5em minmax(0,1fr); gap: 8px; align-items: center; margin-bottom: 6px; }
+    .pil span { color: var(--muted); font-size: 14px; }
+    .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  </style>
+  <section id="tab-sesion" hidden>
+    <div id="sesion"></div>
+  </section>
+
+  <!-- ===================== SESIONES ===================== -->
+  <style>
+    .se { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+    .se.activa { border: 2px solid var(--acc); }
+    .se .tit { font-weight: 700; }
+    .se .det { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+    .se .acciones { margin-top: 0; }
+  </style>
+  <section id="tab-sesiones" hidden>
+    <h2>Sesiones</h2>
+    <p class="sub">Los tiempos que llegan se guardan siempre en la sesión activa (recuadro azul).</p>
+    <button id="btnNueva" class="btn">+ Nueva sesión</button>
+    <div id="sesiones" style="margin-top:12px"></div>
+  </section>
+</main>
+
+<script>
+{
+  // ======================= DATOS =======================
+  const LS_KEY = 'cronoRC.v1';
+  const MAX_PILOTOS = 40;
+  const SPP = '00001101-0000-1000-8000-00805f9b34fb';   // perfil serie del HC-05
+
+  let db = cargar();   // { sesiones: [...], activa: id }
+
+  function cargar() {
+    try {
+      const d = JSON.parse(localStorage.getItem(LS_KEY));
+      if (d && Array.isArray(d.sesiones)) return d;
+    } catch (e) {}
+    return { sesiones: [], activa: null };
+  }
+  function guardar() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(db)); }
+    catch (e) { aviso('No se han podido guardar los datos en el móvil.'); }
+  }
+  // Pide al navegador que no borre los datos por falta de espacio
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  const activa = () => db.sesiones.find(s => s.id === db.activa) || null;
+  const nombre = (s, n) => (s.pilotos[n] && s.pilotos[n].trim()) || `Piloto ${n}`;
+
+  function nuevaSesion() {
+    const d = new Date();
+    const s = {
+      id: Date.now().toString(36),
+      titulo: `Entreno ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`,
+      creada: d.getTime(),
+      superficie: '',
+      numPilotos: 5,
+      pilotos: {},
+      pasadas: []
+    };
+    db.sesiones.unshift(s);
+    db.activa = s.id;
+    guardar();
+    return s;
+  }
+
+  // ======================= UTILIDADES =======================
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dos = n => String(n).padStart(2, '0');
+  function fmt(ms) {                                   // ms -> m:ss.cc
+    return `${Math.floor(ms / 60000)}:${dos(Math.floor(ms % 60000 / 1000))}.${dos(Math.floor(ms % 1000 / 10))}`;
+  }
+  const hora = ts => { const d = new Date(ts); return `${dos(d.getHours())}:${dos(d.getMinutes())}`; };
+  const fecha = ts => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
+  const penTxt = p => p > 0 ? `+${p} pen.` : '';
+
+  function aviso(txt) {
+    const a = $('aviso');
+    a.textContent = txt;
+    a.style.display = txt ? 'block' : 'none';
+  }
+
+  // ======================= PESTAÑAS =======================
+  let tab = 'clasif';
+  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('activa', x === b));
+    document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== 'tab-' + tab);
+    render();
+    window.scrollTo(0, 0);
+  }));
+
+  // ======================= RENDER =======================
+  function render() {
+    renderClasif();
+    renderHist();
+    if (tab === 'sesion') renderSesion();      // no se redibuja mientras se escribe en otra pestaña
+    renderSesiones();
+  }
+
+  function renderClasif() {
+    const s = activa();
+    const el = $('clasif');
+    $('clasifTitulo').textContent = s ? s.titulo : 'Clasificación';
+    if (!s || !s.pasadas.length) { el.innerHTML = '<p class="vacio">Todavía no hay tiempos en esta sesión.</p>'; return; }
+
+    // Agrupar por numero de vueltas y quedarse con la mejor pasada de cada piloto
+    const grupos = {};
+    for (const p of s.pasadas) {
+      const g = grupos[p.vueltas] = grupos[p.vueltas] || {};
+      g[p.piloto] = g[p.piloto] || { mejor: p, n: 0 };
+      g[p.piloto].n++;
+      if (p.total < g[p.piloto].mejor.total) g[p.piloto].mejor = p;
+    }
+    let html = '';
+    for (const v of Object.keys(grupos).map(Number).sort((a, b) => a - b)) {
+      const filas = Object.entries(grupos[v]).map(([pil, x]) => ({ pil, ...x })).sort((a, b) => a.mejor.total - b.mejor.total);
+      html += `<h3>${v} vuelta${v > 1 ? 's' : ''}</h3>`;
+      filas.forEach((f, i) => {
+        const cls = i === 0 ? 'mejor' : (i === filas.length - 1 && filas.length > 1 ? 'peor' : '');
+        html += `<div class="rk ${cls}">
+          <div class="pos">${i + 1}</div>
+          <div class="nom">${esc(nombre(s, f.pil))}</div>
+          <div class="tot num">${fmt(f.mejor.total)}</div>
+          <div class="det">${hora(f.mejor.ts)} · ${f.n} pasada${f.n > 1 ? 's' : ''}</div>
+          <div class="pen">${penTxt(f.mejor.pen)}</div>
+        </div>`;
+      });
+    }
+    el.innerHTML = html;
+  }
+
+  function renderHist() {
+    const s = activa();
+    const el = $('hist');
+    if (!s || !s.pasadas.length) { el.innerHTML = '<p class="vacio">Sin pasadas.</p>'; return; }
+    el.innerHTML = [...s.pasadas].reverse().map(p => `
+      <div class="ps">
+        <div class="hora num">${hora(p.ts)}</div>
+        <div><b>${esc(nombre(s, p.piloto))}</b></div>
+        <div class="tot num">${fmt(p.total)}</div>
+        <button class="btn peligro mini borrar" data-borrar="${esc(p.id)}" aria-label="Borrar pasada">Borrar</button>
+        <div class="det">${p.vueltas} v · crono ${fmt(p.crono)} ${p.pen > 0 ? '· ' + penTxt(p.pen) : ''}</div>
+      </div>`).join('');
+  }
+
+  $('hist').addEventListener('click', e => {
+    const id = e.target.dataset.borrar;
+    if (!id) return;
+    const s = activa();
+    const p = s.pasadas.find(x => x.id === id);
+    if (!p || !confirm(`¿Borrar la pasada de ${nombre(s, p.piloto)} (${fmt(p.total)}) de las ${hora(p.ts)}?`)) return;
+    s.pasadas = s.pasadas.filter(x => x.id !== id);
+    guardar();
+    render();
+  });
+
+  function renderSesion() {
+    const s = activa();
+    const el = $('sesion');
+    if (!s) {
+      el.innerHTML = '<p class="vacio">No hay sesión activa.</p><button class="btn" id="btnCrear">Crear sesión de entreno</button>';
+      $('btnCrear').onclick = () => { nuevaSesion(); render(); };
+      return;
+    }
+    let pil = '';
+    for (let n = 1; n <= s.numPilotos; n++) {
+      pil += `<div class="pil"><span>Piloto ${n}</span>
+        <input type="text" data-pil="${n}" value="${esc(s.pilotos[n] || '')}" placeholder="Nombre" maxlength="30"></div>`;
+    }
+    el.innerHTML = `
+      <h2>Sesión activa</h2>
+      <p class="sub">Creada el ${fecha(s.creada)} a las ${hora(s.creada)} · ${s.pasadas.length} pasadas</p>
+      <label for="fTitulo">Título</label>
+      <input type="text" id="fTitulo" value="${esc(s.titulo)}" maxlength="60">
+      <label for="fSup">Superficie / comentario</label>
+      <input type="text" id="fSup" value="${esc(s.superficie)}" placeholder="Ej.: tierra seca, grava suelta…" maxlength="120">
+      <h3>Pilotos</h3>
+      ${pil}
+      <div class="acciones">
+        <button class="btn sec" id="btnAddPil" ${s.numPilotos >= MAX_PILOTOS ? 'disabled' : ''}>+ Añadir piloto</button>
+        <button class="btn" id="btnCSV" ${s.pasadas.length ? '' : 'disabled'}>Exportar CSV</button>
+      </div>`;
+
+    $('fTitulo').addEventListener('change', e => { s.titulo = e.target.value.trim() || s.titulo; guardar(); render(); });
+    $('fSup').addEventListener('change', e => { s.superficie = e.target.value.trim(); guardar(); });
+    el.querySelectorAll('[data-pil]').forEach(i => i.addEventListener('change', e => {
+      s.pilotos[e.target.dataset.pil] = e.target.value.trim();
+      guardar();
+      renderClasif(); renderHist(); renderUltimo();
+    }));
+    $('btnAddPil').onclick = () => { s.numPilotos = Math.min(MAX_PILOTOS, s.numPilotos + 1); guardar(); renderSesion(); };
+    $('btnCSV').onclick = () => exportarCSV(s);
+  }
+
+  function renderSesiones() {
+    const el = $('sesiones');
+    if (!db.sesiones.length) { el.innerHTML = '<p class="vacio">No hay sesiones guardadas.</p>'; return; }
+    el.innerHTML = db.sesiones.map(s => `
+      <div class="se ${s.id === db.activa ? 'activa' : ''}">
+        <div class="tit">${esc(s.titulo)}${s.id === db.activa ? ' · activa' : ''}</div>
+        <div class="det">${fecha(s.creada)} · ${s.pasadas.length} pasadas${s.superficie ? ' · ' + esc(s.superficie) : ''}</div>
+        <div class="acciones">
+          ${s.id === db.activa ? '' : `<button class="btn sec mini" data-abrir="${esc(s.id)}">Activar</button>`}
+          <button class="btn sec mini" data-csv="${esc(s.id)}" ${s.pasadas.length ? '' : 'disabled'}>CSV</button>
+          <button class="btn peligro mini" data-borrarses="${esc(s.id)}">Borrar</button>
+        </div>
+      </div>`).join('');
+  }
+
+  $('sesiones').addEventListener('click', e => {
+    const d = e.target.dataset;
+    if (d.abrir) { db.activa = d.abrir; guardar(); render(); }
+    else if (d.csv) exportarCSV(db.sesiones.find(s => s.id === d.csv));
+    else if (d.borrarses) {
+      const s = db.sesiones.find(x => x.id === d.borrarses);
+      if (!s || !confirm(`¿Borrar la sesión "${s.titulo}" con sus ${s.pasadas.length} pasadas? No se puede deshacer.`)) return;
+      db.sesiones = db.sesiones.filter(x => x.id !== s.id);
+      if (db.activa === s.id) db.activa = db.sesiones.length ? db.sesiones[0].id : null;
+      guardar();
+      render();
+    }
+  });
+  $('btnNueva').onclick = () => { nuevaSesion(); render(); };
+
+  // ======================= ULTIMO TIEMPO (cabecera) =======================
+  let ultimaPasada = null;
+  function renderUltimo() {
+    const s = activa();
+    if (!ultimaPasada || !s) return;
+    const p = ultimaPasada;
+    $('ultimo').innerHTML = `Último: ${esc(nombre(s, p.piloto))} · <b>${fmt(p.total)}</b> ${p.pen > 0 ? '(' + penTxt(p.pen) + ')' : ''} · ${hora(p.ts)}`;
+  }
+
+  // ======================= EXPORTAR CSV =======================
+  async function exportarCSV(s) {
+    if (!s) return;
+    const celda = v => `"${String(v).replace(/"/g, '""')}"`;
+    const cab = ['Fecha y hora', 'Sesión', 'Piloto', 'Nombre', 'Vueltas', 'Crono', 'Penalizaciones', 'Total', 'Total (s)'];
+    const filas = [...s.pasadas].sort((a, b) => a.ts - b.ts).map(p => {
+      const d = new Date(p.ts);
+      return [
+        `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`,
+        s.titulo, p.piloto, nombre(s, p.piloto), p.vueltas,
+        fmt(p.crono), p.pen, fmt(p.total), (p.total / 1000).toFixed(2).replace('.', ',')
+      ];
+    });
+    // Separador ";" y BOM para que Excel en español lo abra bien
+    const csv = '﻿' + [cab, ...filas].map(f => f.map(celda).join(';')).join('\r\n');
+    const archivo = s.titulo.replace(/[^\w\- ]+/g, '-').trim() + '.csv';
+    const file = new File([csv], archivo, { type: 'text/csv' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: s.titulo });
+        return;
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') return;        // el usuario cerró el menú de compartir
+    }
+    const a = document.createElement('a');        // alternativa: descarga directa
+    a.href = URL.createObjectURL(file);
+    a.download = archivo;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  // ======================= BLUETOOTH (Web Serial) =======================
+  let port = null, reader = null, writer = null, wakeLock = null;
+  let conectado = false, cierreManual = false, ultimoId = null;
+
+  function setEstado(txt, cls) {
+    const e = $('estado');
+    e.textContent = txt;
+    e.className = 'pill ' + (cls || '');
+    $('btnConexion').textContent = conectado ? 'Desconectar' : 'Conectar';
+  }
+
+  if (!('serial' in navigator)) {
+    aviso('Este navegador no permite Bluetooth serie. Usa Chrome para Android actualizado.');
+    $('btnConexion').disabled = true;
+  }
+
+  $('btnConexion').addEventListener('click', () => conectado ? desconectar() : conectar());
+
+  async function conectar() {
+    try {
+      port = await navigator.serial.requestPort({
+        filters: [{ bluetoothServiceClassId: SPP }],
+        allowedBluetoothServiceClassIds: [SPP]
+      });
+      await port.open({ baudRate: 9600 });
+      writer = port.writable.getWriter();
+      conectado = true;
+      cierreManual = false;
+      ultimoId = null;                 // el Arduino reinicia los id al encenderse
+      setEstado('Conectado', 'on');
+      aviso('');
+      pedirWakeLock();
+      leerBucle();
+    } catch (e) {
+      if (e.name !== 'NotFoundError') aviso(`Error al conectar: ${e.message}`);
+      await liberar();
+    }
+  }
+
+  async function desconectar() {
+    cierreManual = true;
+    if (reader) { try { await reader.cancel(); } catch (e) {} }
+    else await liberar();
+  }
+
+  async function liberar() {
+    if (writer) { try { writer.releaseLock(); } catch (e) {} writer = null; }
+    if (port)   { try { await port.close(); } catch (e) {} port = null; }
+    const perdida = conectado && !cierreManual;
+    conectado = false;
+    if (wakeLock) { try { await wakeLock.release(); } catch (e) {} wakeLock = null; }
+    if (perdida) { setEstado('Conexión perdida', 'err'); aviso('Se ha perdido la conexión con el cronómetro. Pulsa Conectar.'); }
+    else setEstado('Desconectado', '');
+  }
+
+  async function leerBucle() {
+    const dec = new TextDecoder();
+    let buffer = '';
+    reader = port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buffer.indexOf('\n')) >= 0) {
+          const linea = buffer.slice(0, i).trim();
+          buffer = buffer.slice(i + 1);
+          if (linea) await procesarLinea(linea);
+        }
+      }
+    } catch (e) {
+      // error de lectura = conexion perdida
+    } finally {
+      try { reader.releaseLock(); } catch (e) {}
+      reader = null;
+      await liberar();
+    }
+  }
+
+  // T;id;modo;piloto;vueltas;crono_ms;penalizaciones;total_ms
+  async function procesarLinea(linea) {
+    const c = linea.split(';');
+    if (c.length !== 8 || c[0] !== 'T') return;
+    const id = c[1];
+
+    // 1) Guardar primero; 2) confirmar al Arduino solo si se ha guardado
+    if (id !== ultimoId) {
+      const s = activa() || nuevaSesion();
+      const piloto = Number(c[3]);
+      const p = {
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        ts: Date.now(), arduinoId: id, modo: c[2], piloto,
+        vueltas: Number(c[4]), crono: Number(c[5]), pen: Number(c[6]), total: Number(c[7])
+      };
+      s.pasadas.push(p);
+      if (piloto > s.numPilotos) s.numPilotos = Math.min(MAX_PILOTOS, piloto);
+      guardar();
+      ultimoId = id;
+      ultimaPasada = p;
+      renderUltimo();
+      render();
+    }
+    try { await writer.write(new TextEncoder().encode(`OK;${id}\n`)); } catch (e) {}
+  }
+
+  // Mantener la pantalla encendida mientras hay conexion
+  async function pedirWakeLock() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (conectado && document.visibilityState === 'visible') pedirWakeLock();
+  });
+
+  // ======================= ARRANQUE =======================
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  render();
+}
+</script>
+</body>
+</html>
