@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba Bluetooth - Crono RC Rally</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#ffffff, #12151a); --ink: light-dark(#14171c, #e8eaee);
+          --muted: light-dark(#5b6370, #9aa3b0); --line: light-dark(#d9dde3, #2a3039);
+          --ok: #0a8f4e; --err: #d33a2c; --acc: #0a5cff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .aviso { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); margin-bottom: 16px; }
+  .aviso.ok { border-color: var(--ok); }
+  .aviso.err { border-color: var(--err); }
+  .botones { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 20px; border-radius: 10px;
+           border: 0; background: var(--acc); color: #fff; cursor: pointer; }
+  button.sec { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .4; cursor: default; }
+  #estado { margin-top: 12px; font-weight: 600; }
+  #estado.on { color: var(--ok); }
+  #estado.off { color: var(--muted); }
+  #estado.err { color: var(--err); }
+  #ultimo { padding: 14px; border-radius: 10px; border: 1px solid var(--line); }
+  #ultimo .total { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #ultimo .det { color: var(--muted); }
+  pre { margin: 0; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+        font: 13px/1.45 ui-monospace, monospace; white-space: pre-wrap; max-height: 45vh; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Prueba Bluetooth</h1>
+  <p class="sub">Crono RC Rally · conexión con el HC-05 por Web Serial</p>
+
+  <div id="soporte" class="aviso">Comprobando el navegador…</div>
+
+  <div class="botones">
+    <button id="btnConectar">Conectar HC-05</button>
+    <button id="btnDesconectar" class="sec" disabled>Desconectar</button>
+  </div>
+  <div id="estado" class="off">Desconectado</div>
+
+  <h2>Último tiempo recibido</h2>
+  <div id="ultimo"><span class="det">Todavía no ha llegado ningún tiempo.</span></div>
+
+  <h2>Registro</h2>
+  <pre id="log"></pre>
+</main>
+
+<script>
+{
+  // UUID estándar del perfil de puerto serie (SPP), el que usa el HC-05
+  const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+
+  const $ = id => document.getElementById(id);
+  const logEl = $('log'), estadoEl = $('estado'), ultimoEl = $('ultimo');
+  const btnCon = $('btnConectar'), btnDes = $('btnDesconectar');
+
+  let port = null, reader = null, writer = null;
+  let conectado = false, cierreManual = false, ultimoId = null;
+
+  function log(msg) {
+    const t = new Date().toLocaleTimeString();
+    logEl.textContent = `[${t}] ${msg}\n` + logEl.textContent;
+  }
+
+  function setEstado(texto, clase) {
+    estadoEl.textContent = texto;
+    estadoEl.className = clase;
+    btnCon.disabled = conectado;
+    btnDes.disabled = !conectado;
+  }
+
+  // ms -> m:ss.cc
+  function fmt(ms) {
+    const m = Math.floor(ms / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
+    const c = Math.floor((ms % 1000) / 10);
+    return `${m}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`;
+  }
+
+  // ---------- Comprobación de soporte ----------
+  const chrome = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || '¿?';
+  const sop = $('soporte');
+  if (!('serial' in navigator)) {
+    sop.className = 'aviso err';
+    sop.textContent = `Este navegador no tiene Web Serial (Chrome ${chrome}). ` +
+      'Abre la página en Chrome para Android actualizado y servida por HTTPS.';
+    btnCon.disabled = true;
+  } else {
+    sop.className = 'aviso ok';
+    sop.textContent = `Web Serial disponible (Chrome ${chrome}). Empareja antes el HC-05 en los ajustes de Bluetooth de Android.`;
+  }
+
+  // ---------- Conexión ----------
+  async function conectar() {
+    try {
+      port = await navigator.serial.requestPort({
+        filters: [{ bluetoothServiceClassId: SPP }],
+        allowedBluetoothServiceClassIds: [SPP]
+      });
+      await port.open({ baudRate: 9600 });   // en Bluetooth la velocidad se ignora, pero es obligatoria
+      writer = port.writable.getWriter();
+      conectado = true;
+      cierreManual = false;
+      ultimoId = null;                        // el Arduino reinicia los id al encenderse
+      setEstado('Conectado', 'on');
+      log('Conectado al HC-05');
+      leerBucle();
+    } catch (e) {
+      if (e.name === 'NotFoundError') log('No se eligió ningún dispositivo');
+      else log(`Error al conectar: ${e.name} - ${e.message}`);
+      await liberar();
+    }
+  }
+
+  async function desconectar() {
+    cierreManual = true;
+    if (reader) { try { await reader.cancel(); } catch (e) {} }   // leerBucle termina y llama a liberar()
+    else await liberar();
+  }
+
+  async function liberar() {
+    if (writer) { try { writer.releaseLock(); } catch (e) {} writer = null; }
+    if (port)   { try { await port.close(); } catch (e) {} port = null; }
+    const perdida = conectado && !cierreManual;
+    conectado = false;
+    if (perdida) { setEstado('Conexión perdida', 'err'); log('Conexión perdida'); }
+    else setEstado('Desconectado', 'off');
+  }
+
+  // ---------- Lectura línea a línea ----------
+  async function leerBucle() {
+    const dec = new TextDecoder();
+    let buffer = '';
+    reader = port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buffer.indexOf('\n')) >= 0) {
+          const linea = buffer.slice(0, i).trim();   // trim quita el \r
+          buffer = buffer.slice(i + 1);
+          if (linea) await procesarLinea(linea);
+        }
+      }
+    } catch (e) {
+      if (!cierreManual) log(`Error de lectura: ${e.message}`);
+    } finally {
+      try { reader.releaseLock(); } catch (e) {}
+      reader = null;
+      await liberar();
+    }
+  }
+
+  async function enviar(texto) {
+    await writer.write(new TextEncoder().encode(texto));
+  }
+
+  // Formato: T;id;modo;piloto;vueltas;crono_ms;penalizaciones;total_ms
+  async function procesarLinea(linea) {
+    log('← ' + linea);
+    const p = linea.split(';');
+    if (p.length !== 8 || p[0] !== 'T') return;
+
+    const id = p[1];
+    await enviar(`OK;${id}\n`);              // siempre, también si es duplicado
+    log(`→ OK;${id}`);
+
+    if (id === ultimoId) { log('(duplicado, ignorado)'); return; }
+    ultimoId = id;
+
+    const [, , modo, piloto, vueltas, crono, pen, total] = p;
+    ultimoEl.innerHTML = '';
+    const t = document.createElement('div');
+    t.className = 'total';
+    t.textContent = fmt(Number(total));
+    const d = document.createElement('div');
+    d.className = 'det';
+    d.textContent = `Piloto ${piloto} · ${modo === 'E' ? 'Entreno' : 'Carrera'} · ${vueltas} vuelta(s) · ` +
+                    `crono ${fmt(Number(crono))} · ${pen} penalización(es)`;
+    ultimoEl.append(t, d);
+  }
+
+  btnCon.addEventListener('click', conectar);
+  btnDes.addEventListener('click', desconectar);
+}
+</script>
+</body>
+</html>
