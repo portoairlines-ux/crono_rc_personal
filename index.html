@@ -93,6 +93,8 @@
     .ps .tot { font-weight: 700; }
     .ps .det { grid-column: 2 / 4; color: var(--muted); font-size: 13px; }
     .ps .borrar { grid-row: span 2; grid-column: 4; }
+    .ps.mejor { border: 2px solid var(--ok); background: var(--okbg); }
+    .ps.peor  { border: 2px solid var(--bad); background: var(--badbg); }
   </style>
   <section id="tab-hist" hidden>
     <h2>Historial</h2>
@@ -243,8 +245,23 @@
     const s = activa();
     const el = $('hist');
     if (!s || !s.pasadas.length) { el.innerHTML = '<p class="vacio">Sin pasadas.</p>'; return; }
+
+    // Mejor y peor total por numero de vueltas (no se comparan pasadas de 1 y de 3 vueltas)
+    const ext = {};
+    for (const p of s.pasadas) {
+      const e = ext[p.vueltas] = ext[p.vueltas] || { min: Infinity, max: -Infinity };
+      e.min = Math.min(e.min, p.total);
+      e.max = Math.max(e.max, p.total);
+    }
+    const marca = p => {
+      const e = ext[p.vueltas];
+      if (p.total === e.min) return 'mejor';
+      if (p.total === e.max && e.max !== e.min) return 'peor';
+      return '';
+    };
+
     el.innerHTML = [...s.pasadas].reverse().map(p => `
-      <div class="ps">
+      <div class="ps ${marca(p)}">
         <div class="hora num">${hora(p.ts)}</div>
         <div><b>${esc(nombre(s, p.piloto))}</b></div>
         <div class="tot num">${fmt(p.total)}</div>
