@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10141a">
 <title>Crono RC Rally</title>
+<meta name="description" content="Cronometraje de rally RC: entrenos por Bluetooth y resultados de carreras en directo.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <style>
@@ -39,6 +40,18 @@
   #aviso { display: none; margin: 10px 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--badbg); color: var(--ink); border: 1px solid var(--bad); }
 
   main { max-width: 720px; margin: 0 auto; padding: 14px; }
+  main[hidden] { display: none; }
+
+  /* Selector Entrenos / Carreras */
+  .modos { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 10px; padding: 4px; border-radius: 12px; background: #1f262f; }
+  .modos button { min-height: 40px; border: 0; border-radius: 9px; background: none; color: #9aa3b0; font-weight: 700; cursor: pointer;
+                  display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .modos button.activa { background: #eceef2; color: #10141a; }
+  .dotLive { width: 9px; height: 9px; border-radius: 50%; background: #19c26b; box-shadow: 0 0 0 0 rgba(25,194,107,.6); animation: latido 1.6s infinite; }
+  .dotLive[hidden] { display: none; }
+  @keyframes latido { 70% { box-shadow: 0 0 0 8px rgba(25,194,107,0); } 100% { box-shadow: 0 0 0 0 rgba(25,194,107,0); } }
+  body.modo-carreras .soloEntreno { display: none !important; }
+  body.modo-carreras header { padding-bottom: 10px; }
   section[hidden] { display: none; }
   h2 { font-size: 20px; margin: 4px 0 4px; }
   h3 { font-size: 16px; margin: 18px 0 8px; color: var(--muted); }
@@ -52,20 +65,24 @@
 <header>
   <div class="fila">
     <h1>Crono RC Rally</h1>
-    <span id="estado" class="pill">Desconectado</span>
-    <button id="btnConexion" class="btn mini">Conectar</button>
+    <span id="estado" class="pill soloEntreno">Desconectado</span>
+    <button id="btnConexion" class="btn mini soloEntreno">Conectar</button>
   </div>
-  <div id="ultimo">Esperando tiempos…</div>
-  <nav>
+  <div class="modos" role="tablist">
+    <button data-modo="entreno" class="activa">Entrenos</button>
+    <button data-modo="carreras">Carreras <span id="dotLive" class="dotLive" hidden></span></button>
+  </div>
+  <div id="ultimo" class="soloEntreno">Esperando tiempos…</div>
+  <nav class="soloEntreno">
     <button data-tab="clasif" class="activa">Clasificación</button>
     <button data-tab="hist">Historial</button>
     <button data-tab="sesion">Sesión</button>
     <button data-tab="sesiones">Sesiones</button>
   </nav>
 </header>
-<div id="aviso"></div>
+<div id="aviso" class="soloEntreno"></div>
 
-<main>
+<main id="mainEntreno">
   <!-- ===================== CLASIFICACION ===================== -->
   <style>
     .rk { display: grid; grid-template-columns: 2.2em minmax(0,1fr) auto; gap: 2px 10px; align-items: center;
@@ -130,6 +147,46 @@
     <button id="btnNueva" class="btn">+ Nueva sesión</button>
     <div id="sesiones" style="margin-top:12px"></div>
   </section>
+</main>
+
+<!-- ======================= CARRERAS (solo lectura, desde Firebase) ======================= -->
+<main id="mainCarreras" hidden>
+  <style>
+    .cr { display: block; width: 100%; text-align: left; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+          border-radius: 16px; padding: 16px; margin-bottom: 10px; font: inherit; cursor: pointer; }
+    .cr.live { border: 2px solid var(--ok); }
+    .cr.prox { cursor: default; border-style: dashed; }
+    .cr .top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .cr .tit { font-size: 22px; font-weight: 800; line-height: 1.15; }
+    .cr .det { color: var(--muted); font-size: 15px; }
+    .cr .nota { margin-top: 8px; font-size: 13px; color: var(--muted); }
+    .tag { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--line); color: var(--ink);
+           display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .tag.live { background: var(--ok); color: #fff; }
+    .tag.fin { background: var(--line); }
+    .volver { background: none; border: 0; color: var(--acc); font: inherit; font-weight: 600; min-height: 44px; padding: 0; cursor: pointer; }
+    .meta { color: var(--muted); margin: 2px 0 10px; }
+    .ult { padding: 10px 12px; border-radius: 12px; background: var(--okbg); border: 1px solid var(--ok); margin-bottom: 12px; }
+    .ult b { font-variant-numeric: tabular-nums; font-size: 18px; }
+    .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; }
+    .chip { flex: none; min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 600; cursor: pointer; }
+    .chip.activa { background: var(--acc); border-color: var(--acc); color: #fff; }
+    .tabla { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+    .tabla table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .tabla th, .tabla td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+    .tabla th { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .tabla .izq { text-align: left; }
+    .tabla td.nom { text-align: left; font-weight: 600; white-space: normal; min-width: 6.5em; }
+    .tabla td.nom small { color: var(--muted); font-weight: 400; }
+    .tabla td small { color: var(--bad); display: block; font-size: 11px; }
+    .tabla td.tot { font-weight: 700; }
+    .tabla td.tot .dif { color: var(--muted); font-weight: 600; font-size: 12px; display: block; }
+    .tabla tr.lider td { background: var(--okbg); }
+    .tabla tr.ab td { color: var(--muted); }
+    .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--bad); color: #fff; }
+    .estadoNube { font-size: 13px; color: var(--muted); margin-top: 10px; }
+  </style>
+  <div id="carrerasVista"><p class="vacio">Cargando carreras…</p></div>
 </main>
 
 <script>
@@ -512,6 +569,178 @@
   render();
 }
 </script>
+<script type="module">
+// ======================= CARRERAS EN DIRECTO (Firebase, solo lectura) =======================
+const firebaseConfig = {
+  apiKey: "AIzaSyAVVI-Bht0n9asMFlsfGCVw-ddXatdvu3k",
+  authDomain: "crono-rc-f4a06.firebaseapp.com",
+  projectId: "crono-rc-f4a06",
+  storageBucket: "crono-rc-f4a06.firebasestorage.app",
+  messagingSenderId: "441942572404",
+  appId: "1:441942572404:web:242869c1afd59ef4134021"
+};
+const FB = 'https://www.gstatic.com/firebasejs/13.4.0/';
+
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const dos = n => String(n).padStart(2, '0');
+const fmt = ms => `${Math.floor(ms / 60000)}:${dos(Math.floor(ms % 60000 / 1000))}.${dos(Math.floor(ms % 1000 / 10))}`;
+const fmtDif = ms => '+' + (ms < 60000 ? `${Math.floor(ms / 1000)}.${dos(Math.floor(ms % 1000 / 10))}` : fmt(ms));
+const hora = ts => { const d = new Date(ts); return `${dos(d.getHours())}:${dos(d.getMinutes())}`; };
+const fechaES = iso => { const [y, m, d] = (iso || '').split('-'); return y ? `${+d}/${+m}/${y}` : ''; };
+const nombrePil = (cat, n) => (cat.pilotos && cat.pilotos[n] && String(cat.pilotos[n]).trim()) || `Piloto ${n}`;
+
+let carreras = [];          // datos recibidos de la nube
+let abierta = null;         // id de la carrera que se esta viendo
+let catVista = null;
+let desdeCache = false, ultimaSync = null, errorNube = '';
+
+// --------- Selector Entrenos / Carreras ---------
+let modo = 'entreno';
+document.querySelectorAll('.modos button').forEach(b => b.addEventListener('click', () => {
+  modo = b.dataset.modo;
+  document.querySelectorAll('.modos button').forEach(x => x.classList.toggle('activa', x === b));
+  document.body.classList.toggle('modo-carreras', modo === 'carreras');
+  $('mainEntreno').hidden = modo !== 'entreno';
+  $('mainCarreras').hidden = modo !== 'carreras';
+  if (modo === 'carreras') render();
+  window.scrollTo(0, 0);
+}));
+
+// --------- Clasificacion (misma regla que el Manager) ---------
+function clasificar(cat) {
+  const porPil = {};
+  for (const p of cat.pasadas || []) (porPil[p.piloto] = porPil[p.piloto] || []).push(p);
+  const pil = cat.pilotos || {};
+  const nums = new Set([...Object.keys(pil).filter(n => String(pil[n]).trim()), ...Object.keys(porPil)]);
+  const filas = [...nums].map(n => {
+    const tramos = (porPil[n] || []).sort((a, b) => a.ts - b.ts);
+    return { num: n, tramos, n: tramos.length,
+      total: tramos.reduce((s, p) => s + p.total, 0), pen: tramos.reduce((s, p) => s + p.pen, 0),
+      ab: !!(cat.abandonos || {})[n] };
+  });
+  filas.sort((a, b) => (a.ab - b.ab) || (b.n - a.n) || (a.total - b.total) || (a.num - b.num));
+  return filas;
+}
+function catsVisibles(c) {
+  return Object.keys(c.categorias || {}).sort((a, b) => a - b).filter(k => {
+    const cat = c.categorias[k];
+    return (cat.pasadas || []).length || Object.values(cat.pilotos || {}).some(v => String(v).trim()) || cat.nombre !== `Categoría ${k}`;
+  });
+}
+
+// --------- Render ---------
+function render() {
+  $('dotLive').hidden = !carreras.some(c => c.estado === 'directo');
+  if (modo !== 'carreras') return;
+  const c = carreras.find(x => x.id === abierta);
+  if (c && c.estado !== 'preparacion') renderDetalle(c);
+  else { abierta = null; renderLista(); }
+}
+
+function pieNube() {
+  if (errorNube) return `<p class="estadoNube">No se pueden cargar las carreras: ${esc(errorNube)}</p>`;
+  if (desdeCache) return `<p class="estadoNube">Sin conexión: mostrando los últimos datos recibidos${ultimaSync ? ' (' + hora(ultimaSync) + ')' : ''}.</p>`;
+  return ultimaSync ? `<p class="estadoNube">Actualizado en directo · ${hora(ultimaSync)}</p>` : '';
+}
+
+function renderLista() {
+  const el = $('carrerasVista');
+  if (!ultimaSync && !errorNube) { el.innerHTML = '<p class="vacio">Cargando carreras…</p>'; return; }
+  if (!carreras.length) { el.innerHTML = '<p class="vacio">Todavía no hay carreras publicadas.</p>' + pieNube(); return; }
+  const orden = { directo: 0, preparacion: 1, finalizada: 2 };
+  const lista = [...carreras].sort((a, b) => (orden[a.estado] - orden[b.estado]) || String(b.fecha).localeCompare(String(a.fecha)));
+  el.innerHTML = '<h2>Carreras</h2><p class="sub">Toca una carrera para ver la clasificación.</p>' + lista.map(c => {
+    const det = [fechaES(c.fecha), c.lugar, c.superficie].filter(Boolean).map(esc).join(' · ');
+    if (c.estado === 'preparacion') return `<div class="cr prox"><div class="top"><span class="tag">Próximamente</span></div>
+        <div class="tit">${esc(c.titulo)}</div><div class="det">${det}</div>
+        <div class="nota">Los resultados aparecerán cuando empiece la carrera.</div></div>`;
+    const live = c.estado === 'directo';
+    return `<button class="cr ${live ? 'live' : ''}" data-abrir="${esc(c.id)}">
+        <div class="top">${live ? '<span class="tag live"><span class="dotLive"></span>EN DIRECTO</span>' : '<span class="tag fin">Finalizada</span>'}</div>
+        <div class="tit">${esc(c.titulo)}</div><div class="det">${det}</div></button>`;
+  }).join('') + pieNube();
+}
+
+function renderDetalle(c) {
+  const el = $('carrerasVista');
+  const vis = catsVisibles(c);
+  if (!vis.includes(catVista)) catVista = vis[0] || null;
+  const det = [fechaES(c.fecha), c.lugar, c.superficie].filter(Boolean).map(esc).join(' · ');
+  const live = c.estado === 'directo';
+
+  // Ultimo tiempo publicado (de cualquier categoria)
+  let ult = null;
+  for (const k of vis) for (const p of c.categorias[k].pasadas || []) if (!ult || p.ts > ult.p.ts) ult = { k, p };
+
+  let h = `<button class="volver" id="btnVolver">‹ Carreras</button>
+    <div class="top" style="display:flex;gap:8px;align-items:center">
+      ${live ? '<span class="tag live"><span class="dotLive"></span>EN DIRECTO</span>' : '<span class="tag fin">Finalizada</span>'}</div>
+    <h2 style="font-size:24px;margin-top:6px">${esc(c.titulo)}</h2>
+    <p class="meta">${det}</p>`;
+  if (live && ult) {
+    const cat = c.categorias[ult.k];
+    const tramo = (cat.pasadas || []).filter(x => x.piloto === ult.p.piloto && x.ts <= ult.p.ts).length;
+    h += `<div class="ult">Último tiempo · ${hora(ult.p.ts)}<br>${esc(cat.nombre)} · ${esc(nombrePil(cat, ult.p.piloto))} · T${tramo} · <b>${fmt(ult.p.total)}</b>${ult.p.pen ? ` (+${ult.p.pen})` : ''}</div>`;
+  }
+  if (!catVista) { el.innerHTML = h + '<p class="vacio">Sin categorías publicadas.</p>' + pieNube(); bindVolver(); return; }
+
+  h += `<div class="chips">${vis.map(k => `<button class="chip ${k === catVista ? 'activa' : ''}" data-cat="${k}">${esc(c.categorias[k].nombre)}</button>`).join('')}</div>`;
+  const cat = c.categorias[catVista];
+  const filas = clasificar(cat);
+  if (!filas.length) { el.innerHTML = h + '<p class="vacio">Aún no hay tiempos en esta categoría.</p>' + pieNube(); bindVolver(); return; }
+  const nT = Math.max(cat.tramos || 1, ...filas.map(f => f.n));
+  h += `<div class="tabla"><table><thead><tr><th class="izq">Pos</th><th class="izq">Piloto</th>`;
+  for (let t = 1; t <= nT; t++) h += `<th>T${t}</th>`;
+  h += `<th>Total</th></tr></thead><tbody>`;
+  filas.forEach((f, i) => {
+    const prev = filas[i - 1];
+    const dif = prev && f.n && !f.ab && !prev.ab && prev.n === f.n ? `<span class="dif">${fmtDif(f.total - prev.total)}</span>` : '';
+    h += `<tr class="${i === 0 && !f.ab && f.n ? 'lider' : ''} ${f.ab ? 'ab' : ''}">
+      <td class="izq">${f.ab ? '<span class="badge">AB</span>' : (f.n ? i + 1 : '–')}</td>
+      <td class="nom">${esc(nombrePil(cat, f.num))} <small>#${esc(f.num)}</small></td>`;
+    for (let t = 0; t < nT; t++) {
+      const p = f.tramos[t];
+      h += p ? `<td class="num">${fmt(p.total)}${p.pen ? `<small>+${p.pen}</small>` : ''}</td>`
+             : `<td class="num" style="color:var(--muted)">${f.ab && t === f.n ? 'AB' : '–'}</td>`;
+    }
+    h += `<td class="tot num">${f.n ? fmt(f.total) : '–'}${dif}${f.pen ? `<small>+${f.pen} pen.</small>` : ''}</td></tr>`;
+  });
+  h += `</tbody></table></div>
+    <p class="sub" style="margin-top:8px">Los tiempos incluyen sus penalizaciones (cada +N son segundos añadidos). AB = abandono.</p>` + pieNube();
+  el.innerHTML = h;
+  bindVolver();
+}
+function bindVolver() { const b = $('btnVolver'); if (b) b.onclick = () => { abierta = null; render(); window.scrollTo(0, 0); }; }
+
+$('carrerasVista').addEventListener('click', e => {
+  const t = e.target.closest('[data-abrir],[data-cat]');
+  if (!t) return;
+  if (t.dataset.abrir) { abierta = t.dataset.abrir; catVista = null; render(); window.scrollTo(0, 0); }
+  else { catVista = t.dataset.cat; render(); }
+});
+
+// --------- Conexion con Firebase ---------
+async function iniciar() {
+  try {
+    const [ap, fs] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-firestore.js')]);
+    const app = ap.initializeApp(firebaseConfig);
+    let dbf;
+    try { dbf = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache() }); }
+    catch (e) { dbf = fs.getFirestore(app); }
+    fs.onSnapshot(fs.collection(dbf, 'carreras'), { includeMetadataChanges: true }, snap => {
+      carreras = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      desdeCache = snap.metadata.fromCache;
+      if (!desdeCache || !ultimaSync) ultimaSync = Date.now();
+      errorNube = '';
+      render();
+    }, err => { errorNube = err.code === 'permission-denied' ? 'acceso denegado' : err.message; render(); });
+  } catch (e) {
+    errorNube = 'sin conexión a internet';
+    render();
+  }
+}
+iniciar();
+</script>
 </body>
 </html>
-
