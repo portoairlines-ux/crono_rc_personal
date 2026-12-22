@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10141a">
 <title>Crono RC Manager</title>
-<link rel="icon" href="../icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
 <style>
   :root { color-scheme: light dark;
     --bg: light-dark(#f4f6f8, #10141a); --card: light-dark(#ffffff, #1a1f27);
@@ -355,7 +356,7 @@ function renderConfig() {
     </div>
     <label for="cLug">Lugar</label><input type="text" id="cLug" value="${esc(c.lugar)}" maxlength="60">
     <label for="cSup">Superficie / comentario</label><input type="text" id="cSup" value="${esc(c.superficie)}" maxlength="120">
-    <p class="sub" style="margin-top:8px">"Preparación" no aparece en la app de pilotos. Al llegar el primer tiempo pasa sola a "En directo".</p>
+    <p class="sub" style="margin-top:8px">"Preparación": en la app de pilotos se ve como <b>Próximamente</b> (título, fecha, lugar y superficie), sin poder entrar. Al llegar el primer tiempo pasa sola a "En directo".</p>
     <h2 style="margin-top:20px">Categorías</h2>
     <p class="sub">Solo se publican las categorías con nombre propio, pilotos o tiempos.</p>
     ${cats}`;
@@ -647,6 +648,8 @@ async function procesarLinea(linea) {
 render(true);
 estadoNube();
 iniciarFirebase();
+// Permite instalar el Manager como app (usa el service worker de la app principal)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
 </script>
 </body>
 </html>
