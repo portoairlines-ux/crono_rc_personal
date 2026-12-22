@@ -82,6 +82,7 @@
     td.t { cursor: pointer; }
     td.t small, td.tot small { color: var(--bad); display: block; font-size: 11px; }
     td.tot { font-weight: 700; }
+    td.tot .dif { color: var(--muted); font-weight: 600; font-size: 12px; display: block; }
     tr.lider td { background: var(--okbg); }
     tr.ab td { color: var(--muted); }
     .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--bad); color: #fff; }
@@ -193,6 +194,8 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const dos = n => String(n).padStart(2, '0');
 const fmt = ms => `${Math.floor(ms / 60000)}:${dos(Math.floor(ms % 60000 / 1000))}.${dos(Math.floor(ms % 1000 / 10))}`;
+// Diferencia con el anterior: "+1.25" (o "+1:02.30" si pasa de un minuto)
+const fmtDif = ms => '+' + (ms < 60000 ? `${Math.floor(ms / 1000)}.${dos(Math.floor(ms % 1000 / 10))}` : fmt(ms));
 const hora = ts => { const d = new Date(ts); return `${dos(d.getHours())}:${dos(d.getMinutes())}`; };
 function hoyISO() { const d = new Date(); return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`; }
 const fechaES = iso => { const [y, m, d] = (iso || '').split('-'); return y ? `${+d}/${+m}/${y}` : ''; };
@@ -281,7 +284,10 @@ function renderDirecto() {
         if (p) h += `<td class="t num" data-del="${esc(p.id)}">${fmt(p.total)}${p.pen ? `<small>+${p.pen}</small>` : ''}</td>`;
         else h += `<td class="num" style="color:var(--muted)">${f.ab && t === f.n ? 'AB' : '–'}</td>`;
       }
-      h += `<td class="tot num">${f.n ? fmt(f.total) : '–'}${f.pen ? `<small>+${f.pen} pen.</small>` : ''}</td></tr>`;
+      // Diferencia con el piloto anterior: solo si es comparable (mismos tramos, ninguno abandonado)
+      const prev = filas[i - 1];
+      const dif = prev && f.n && !f.ab && !prev.ab && prev.n === f.n ? `<span class="dif">${fmtDif(f.total - prev.total)}</span>` : '';
+      h += `<td class="tot num">${f.n ? fmt(f.total) : '–'}${dif}${f.pen ? `<small>+${f.pen} pen.</small>` : ''}</td></tr>`;
     });
     h += `</tbody></table></div>
       <p class="leyenda">Toca un tiempo para borrarlo (se renumeran los tramos). Los tiempos ya incluyen sus penalizaciones.</p>`;
@@ -428,11 +434,12 @@ async function exportarCSV(c) {
     if (!filas.length) continue;
     const nT = Math.max(cat.tramos, ...filas.map(f => f.n));
     lineas.push([`${c.titulo} - ${cat.nombre}`]);
-    lineas.push(['Pos', 'Nº', 'Piloto', ...Array.from({ length: nT }, (_, i) => `T${i + 1}`), 'Penalizaciones', 'Total', 'Total (s)', 'Estado']);
+    lineas.push(['Pos', 'Nº', 'Piloto', ...Array.from({ length: nT }, (_, i) => `T${i + 1}`), 'Penalizaciones', 'Total', 'Total (s)', 'Dif. anterior', 'Estado']);
     filas.forEach((f, i) => lineas.push([
       f.ab ? 'AB' : (f.n ? i + 1 : ''), f.num, nombrePil(cat, f.num),
       ...Array.from({ length: nT }, (_, t) => f.tramos[t] ? fmt(f.tramos[t].total) : ''),
       f.pen, f.n ? fmt(f.total) : '', f.n ? (f.total / 1000).toFixed(2).replace('.', ',') : '',
+      (i > 0 && f.n && !f.ab && !filas[i - 1].ab && filas[i - 1].n === f.n) ? fmtDif(f.total - filas[i - 1].total) : '',
       f.ab ? `Abandono (${f.n} tramos)` : (f.n >= cat.tramos ? 'Completo' : `${f.n}/${cat.tramos} tramos`)
     ]));
     lineas.push([]);
@@ -556,6 +563,7 @@ async function conectar() {
     writer = port.writable.getWriter();
     conectado = true; cierreManual = false; ultimoId = null;
     setEstado('Crono OK', 'on');
+    if (!errorNube) aviso('');                  // borra el error de conexion anterior
     try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
     leerBucle();
   } catch (e) {
