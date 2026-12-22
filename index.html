@@ -75,6 +75,7 @@
     .rk .tot { font-size: 20px; font-weight: 700; text-align: right; }
     .rk .det { color: var(--muted); font-size: 13px; }
     .rk .pen { color: var(--bad); font-size: 13px; text-align: right; }
+    .rk .dif { color: var(--muted); font-weight: 600; margin-right: 6px; }
     .rk.mejor { border: 2px solid var(--ok); background: var(--okbg); }
     .rk.mejor .pos { color: var(--ok); }
     .rk.peor  { border: 2px solid var(--bad); background: var(--badbg); }
@@ -181,6 +182,8 @@
   function fmt(ms) {                                   // ms -> m:ss.cc
     return `${Math.floor(ms / 60000)}:${dos(Math.floor(ms % 60000 / 1000))}.${dos(Math.floor(ms % 1000 / 10))}`;
   }
+  // Diferencia con el anterior: "+1.25" (o "+1:02.30" si pasa de un minuto)
+  const fmtDif = ms => '+' + (ms < 60000 ? `${Math.floor(ms / 1000)}.${dos(Math.floor(ms % 1000 / 10))}` : fmt(ms));
   const hora = ts => { const d = new Date(ts); return `${dos(d.getHours())}:${dos(d.getMinutes())}`; };
   const fecha = ts => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
   const penTxt = p => p > 0 ? `+${p} pen.` : '';
@@ -234,7 +237,7 @@
           <div class="nom">${esc(nombre(s, f.pil))}</div>
           <div class="tot num">${fmt(f.mejor.total)}</div>
           <div class="det">${hora(f.mejor.ts)} · ${f.n} pasada${f.n > 1 ? 's' : ''}</div>
-          <div class="pen">${penTxt(f.mejor.pen)}</div>
+          <div class="pen">${i > 0 ? `<span class="dif">${fmtDif(f.mejor.total - filas[i - 1].mejor.total)}</span>` : ''}${penTxt(f.mejor.pen)}</div>
         </div>`;
       });
     }
@@ -511,3 +514,4 @@
 </script>
 </body>
 </html>
+
